@@ -88,3 +88,21 @@ def test_dates_follow_display_timezone() -> None:
     assert "- 2026-11-04 [conversation]" in render_context(graph, seoul)
     assert "- 2026-11-03 [conversation]" in render_context(graph)
     assert local_time(None, seoul) == "?"
+
+
+def test_profile_values_are_cut_short() -> None:
+    from pkg_mcp.formatting import PROFILE_VALUE_CHARS, render_profile
+    from pkg_mcp.repository import Profile
+
+    me = EntityRef(
+        type=EntityType.PERSON,
+        name="Alex",
+        properties={"summary": "x" * 500, "birthDate": "2000-01-01"},
+    )
+    project = EntityRef(
+        type=EntityType.PROJECT, name="orbit", properties={"summary": "line1\nline2 " * 100}
+    )
+    text = render_profile(Profile(me=me, projects=[project], project_total=1))
+    assert "birthDate" not in text and "2000-01-01" not in text
+    assert all(len(line) < PROFILE_VALUE_CHARS + 40 for line in text.splitlines())
+    assert "line1 line2" in text

@@ -29,7 +29,7 @@ from pkg_mcp.calllog import ToolCallLog, configure_logging
 from pkg_mcp.config import Settings
 from pkg_mcp.db import bootstrap_schema, create_driver
 from pkg_mcp.errors import KnowledgeGraphError
-from pkg_mcp.formatting import render_context
+from pkg_mcp.formatting import render_context, render_profile
 from pkg_mcp.observability import init_sentry, report_unexpected
 from pkg_mcp.repository import KnowledgeGraph
 from pkg_mcp.schema import (
@@ -391,6 +391,18 @@ def create_server(settings: Settings | None = None, auth: AuthProvider | None = 
             g.get_context(entity_name, depth, None, include_history, note_limit=note_limit)
         )
         return render_context(result, g.tz, full_notes)
+
+    @mcp.tool(annotations={"readOnlyHint": True})
+    async def get_profile(ctx: Context) -> str:
+        """A short Markdown digest of the user (about 1-2k tokens): who they are,
+        organizations, recently updated projects, main technologies, goals, recent
+        decisions and upcoming events.
+
+        Call once at the start of a conversation when the user's background matters and
+        no profile is already in context. It is a summary with values cut short: for
+        anything specific, call search or get_context instead of relying on it.
+        """
+        return render_profile(await call((await graph(ctx)).profile()))
 
     @mcp.tool(annotations={"readOnlyHint": True})
     async def get_note(

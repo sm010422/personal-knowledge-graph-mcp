@@ -17,6 +17,7 @@ EXPECTED_TOOLS = {
     "end_relation",
     "add_note",
     "get_context",
+    "get_profile",
     "search",
     "list_entities",
     "delete_entity",

@@ -46,6 +46,7 @@ Pick something else if you want memories extracted automatically from every conv
 | `end_relation` | Mark something as "no longer true" (left a job, stopped using a technology) |
 | `add_note` | Free-text observation attached to an entity |
 | `get_context` | Returns the 1–2 hop subgraph around an entity as Markdown. Long notes come as a 300-char preview with their id |
+| `get_profile` | Short digest of the user (~1–2k tokens): organizations, recent projects, main stack, goals, recent decisions, upcoming events. Meant to be loaded at session start (see `scripts/kg-profile-hook.py`) |
 | `get_note` | Full text of one note |
 | `search` | Full-text search over names, aliases, summaries and notes (Korean supported) |
 | `list_entities` | List by type and property filters, or only the ones untouched for N days |

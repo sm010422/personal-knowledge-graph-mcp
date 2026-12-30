@@ -46,6 +46,7 @@ flowchart LR
 | `end_relation` | "더 이상 사실이 아님" 표시 (퇴사, 기술 사용 중단) |
 | `add_note` | 엔티티에 붙는 자유 텍스트 관찰 |
 | `get_context` | 엔티티 주변 1~2단계 서브그래프를 Markdown으로 반환. 긴 노트는 300자 미리보기와 id만 |
+| `get_profile` | 사용자 요약(약 1~2k 토큰): 소속, 최근 프로젝트, 주력 기술, 목표, 최근 결정, 다가오는 일정. 세션 시작 시 주입용 (`scripts/kg-profile-hook.py` 참고) |
 | `get_note` | 노트 하나의 전문 |
 | `search` | 이름·alias·요약·노트 전문 검색 (한국어 지원) |
 | `list_entities` | 타입·속성 조건으로 나열, 또는 N일 넘게 안 바뀐 것만 |

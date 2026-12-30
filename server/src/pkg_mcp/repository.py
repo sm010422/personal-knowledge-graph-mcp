@@ -185,6 +185,46 @@ class ContextGraph:
     note_total: int = 0
 
 
+# ---- profile (rendered by formatting.py) -------------------------------------
+
+
+@dataclass
+class ProfileAffiliation:
+    relation: RelationType
+    organization: EntityRef
+    properties: dict[str, Any] = field(default_factory=dict)
+    valid_from: date | None = None
+
+
+@dataclass
+class ProfileTechnology:
+    name: str
+    project_count: int
+    known: bool
+
+
+@dataclass
+class ProfileDecision:
+    decision: EntityRef
+    projects: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Profile:
+    """A fixed-size digest of the graph, meant to be loaded at the start of a session."""
+
+    me: EntityRef | None
+    projects: list[EntityRef] = field(default_factory=list)
+    affiliations: list[ProfileAffiliation] = field(default_factory=list)
+    technologies: list[ProfileTechnology] = field(default_factory=list)
+    goals: list[EntityRef] = field(default_factory=list)
+    decisions: list[ProfileDecision] = field(default_factory=list)
+    events: list[UpcomingEvent] = field(default_factory=list)
+    entity_total: int = 0
+    note_total: int = 0
+    project_total: int = 0
+
+
 # ---- repository -------------------------------------------------------------
 
 
@@ -822,6 +862,129 @@ class KnowledgeGraph:
             )
 
         return await self._read(tx_fn)
+
+    async def profile(
+        self,
+        project_limit: int = 8,
+        technology_limit: int = 15,
+        decision_limit: int = 5,
+        goal_limit: int = 5,
+        event_days: int = 30,
+        event_limit: int = 5,
+    ) -> Profile:
+        """The user, their recent projects, affiliations, main stack, goals, recent
+        decisions and upcoming events, each capped so the result stays small."""
+
+        async def tx_fn(tx: AsyncManagedTransaction) -> Profile:
+            # The user is the Person with isSelf=true; with no flag, a lone Person.
+            result = await tx.run(
+                """
+                MATCH (p:Entity:Person) WHERE p.deletedAt IS NULL
+                WITH collect(p) AS people
+                WITH people, [x IN people WHERE x.isSelf = true] AS selves
+                RETURN CASE
+                         WHEN size(selves) > 0 THEN properties(selves[0])
+                         WHEN size(people) = 1 THEN properties(people[0])
+                       END AS props
+                """
+            )
+            row = await result.single(strict=True)
+            me_props = row["props"]
+            profile = Profile(me=_entity_from_props(me_props) if me_props else None)
+
+            result = await tx.run(
+                """
+                MATCH (p:Entity:Project) WHERE p.deletedAt IS NULL
+                WITH p ORDER BY p.updatedAt DESC
+                WITH collect(properties(p)) AS projects
+                RETURN projects[0..$limit] AS shown, size(projects) AS total
+                """,
+                limit=project_limit,
+            )
+            row = await result.single(strict=True)
+            profile.projects = [_entity_from_props(p) for p in row["shown"]]
+            profile.project_total = row["total"]
+
+            if me_props:
+                result = await tx.run(
+                    """
+                    MATCH (me:Entity {key: $key})
+                          -[r:WORKED_AT|STUDIED_AT|MEMBER_OF|APPLIED_TO]->(o:Entity:Organization)
+                    WHERE r.validTo IS NULL AND o.deletedAt IS NULL
+                    RETURN type(r) AS type, properties(r) AS rel, properties(o) AS org
+                    ORDER BY r.validFrom DESC
+                    LIMIT 15
+                    """,
+                    key=me_props["key"],
+                )
+                async for r in result:
+                    rel = _relation_from_record("", r["type"], "", r["rel"])
+                    profile.affiliations.append(
+                        ProfileAffiliation(
+                            relation=rel.type,
+                            organization=_entity_from_props(r["org"]),
+                            properties=rel.properties,
+                            valid_from=rel.valid_from,
+                        )
+                    )
+
+            result = await tx.run(
+                """
+                MATCH (t:Entity:Technology) WHERE t.deletedAt IS NULL
+                WITH t,
+                     COUNT { (p:Entity)-[r:USES]->(t)
+                             WHERE r.validTo IS NULL AND p.deletedAt IS NULL } AS uses,
+                     EXISTS { (:Entity:Person)-[k:KNOWS]->(t) WHERE k.validTo IS NULL } AS known
+                WHERE uses > 0 OR known
+                RETURN t.name AS name, uses, known
+                ORDER BY uses DESC, known DESC, name
+                LIMIT $limit
+                """,
+                limit=technology_limit,
+            )
+            profile.technologies = [
+                ProfileTechnology(r["name"], r["uses"], r["known"]) async for r in result
+            ]
+
+            result = await tx.run(
+                """
+                MATCH (g:Entity:Goal) WHERE g.deletedAt IS NULL
+                RETURN properties(g) AS props ORDER BY g.updatedAt DESC LIMIT $limit
+                """,
+                limit=goal_limit,
+            )
+            profile.goals = [_entity_from_props(r["props"]) async for r in result]
+
+            result = await tx.run(
+                """
+                MATCH (d:Entity:Decision) WHERE d.deletedAt IS NULL
+                RETURN properties(d) AS props,
+                       COLLECT { MATCH (p:Entity)-[r:HAS_DECISION]->(d)
+                                 WHERE r.validTo IS NULL AND p.deletedAt IS NULL
+                                 RETURN p.name } AS projects
+                ORDER BY d.updatedAt DESC
+                LIMIT $limit
+                """,
+                limit=decision_limit,
+            )
+            profile.decisions = [
+                ProfileDecision(_entity_from_props(r["props"]), r["projects"]) async for r in result
+            ]
+
+            result = await tx.run(
+                """
+                RETURN COUNT { (n:Entity) WHERE n.deletedAt IS NULL } AS entities,
+                       COUNT { (:Note) } AS notes
+                """
+            )
+            row = await result.single(strict=True)
+            profile.entity_total = row["entities"]
+            profile.note_total = row["notes"]
+            return profile
+
+        profile = await self._read(tx_fn)
+        profile.events = (await self.upcoming_events(event_days))[:event_limit]
+        return profile
 
     async def merge_entities(self, source_ref: str, target_ref: str, confirm: bool) -> MergeResult:
         async def tx_fn(tx: AsyncManagedTransaction) -> MergeResult:
