@@ -17,4 +17,4 @@ resources:
 
 images:
   - name: sm010422/personal-knowledge-graph-mcp
-    newTag: "03273a3c13dda4f784e36d67fe4b6195d2fa0b39"
+    newTag: "d2e5649dadbf263186c1f7252ad673b508edff3e"
